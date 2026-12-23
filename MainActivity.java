@@ -1,0 +1,13 @@
+package com.vynora.app;
+
+import android.os.Bundle;
+
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AppIconPlugin.class); // Premium app icon switcher
+        super.onCreate(savedInstanceState);
+    }
+}

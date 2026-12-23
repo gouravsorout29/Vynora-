@@ -1,71 +1,50 @@
-import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import db from '../db/sql.js';
-import { signToken, requireAuth, publicUser, SECRET } from '../auth.js';
-import { checkUserId } from '../userid.js';
+import db from './db/sql.js';
+import { publicStyle, effectivePrefs, isPremium } from './premium.js';
 
-const router = Router();
+export const SECRET = process.env.JWT_SECRET || 'vynora-dev-secret-change-me';
 
-router.post('/register', (req, res) => {
-  const username = String(req.body.username || '').trim();
-  const password = String(req.body.password || '');
-  const fullName = String(req.body.fullName || '').trim().slice(0, 60);
+export const signToken = (user) =>
+  jwt.sign({ id: user.id, username: user.username }, SECRET, { expiresIn: '7d' });
 
-  const problem = checkUserId(username);
-  if (problem) return res.status(problem.status).json({ error: problem.error });
-  if (password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
-  }
+export function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'Please log in first.' });
 
-  const hash = bcrypt.hashSync(password, 10);
-  const info = db
-    .prepare('INSERT INTO users (username, full_name, password_hash, created_at) VALUES (?, ?, ?, ?)')
-    .run(username, fullName, hash, new Date().toISOString());
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
-
-  res.status(201).json({ token: signToken(user), user: publicUser(user) });
-});
-
-router.post('/login', (req, res) => {
-  const username = String(req.body.username || '').trim();
-  const password = String(req.body.password || '');
-  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
-
-  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
-    return res.status(401).json({ error: 'Wrong username or password.' });
-  }
-  res.json({ token: signToken(user), user: publicUser(user) });
-});
-
-router.get('/me', requireAuth, (req, res) => {
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  res.json({ user: publicUser(user) });
-});
-
-// Live "is this user ID free?" check for the sign-up and edit-profile forms
-router.get('/check-username', (req, res) => {
-  const name = String(req.query.username || '').trim();
-  let selfId = null;
   try {
-    const t = (req.headers.authorization || '').slice(7);
-    if (t) selfId = jwt.verify(t, SECRET).id;
-  } catch { /* anonymous check */ }
-  const problem = checkUserId(name, selfId);
-  res.json({ available: !problem, reason: problem ? problem.error : '' });
-});
-
-router.put('/password', requireAuth, (req, res) => {
-  const current = String(req.body.currentPassword || '');
-  const next = String(req.body.newPassword || '');
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  if (!bcrypt.compareSync(current, user.password_hash)) {
-    return res.status(400).json({ error: 'Your current password is not correct.' });
+    const payload = jwt.verify(token, SECRET);
+    const user = db.prepare('SELECT id, username FROM users WHERE id = ?').get(payload.id);
+    if (!user) return res.status(401).json({ error: 'Account no longer exists.' });
+    req.user = user;
+    touchLastSeen(user.id);
+    next();
+  } catch {
+    res.status(401).json({ error: 'Your session expired. Please log in again.' });
   }
-  if (next.length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters.' });
-  if (next === current) return res.status(400).json({ error: 'Choose a password different from the current one.' });
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(next, 10), user.id);
-  res.json({ ok: true });
+}
+
+// "Active now" support: remember when someone last used the app (at most one write a minute each).
+const lastTouch = new Map();
+function touchLastSeen(id) {
+  const now = Date.now();
+  if (now - (lastTouch.get(id) || 0) < 60000) return;
+  lastTouch.set(id, now);
+  db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(new Date(now).toISOString(), id);
+}
+
+export const publicUser = (u) => ({
+  id: u.id,
+  username: u.username,
+  fullName: u.full_name,
+  bio: u.bio,
+  avatarUrl: u.avatar_path || '',
+  ...publicStyle(u), // isPremium + style (name colour, font, frame...) - drives the badge everywhere
 });
 
-export default router;
+// What a user may know about THEIR OWN account (adds private Premium settings and expiry).
+export const selfUser = (u) => ({
+  ...publicUser(u),
+  premiumUntil: isPremium(u) ? u.premium_until : '',
+  prefs: effectivePrefs(u),
+});

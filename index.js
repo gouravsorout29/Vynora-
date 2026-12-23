@@ -11,15 +11,18 @@ import { seedIfEmpty } from './seed.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import postRoutes from './routes/posts.js';
+import reelRoutes from './routes/reels.js';
 import messageRoutes from './routes/messages.js';
 import storyRoutes, { sweepExpiredStories } from './routes/stories.js';
+import premiumRoutes from './routes/premium.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 4000;
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+// keep the exact bytes of the body: the payment webhook signature is checked against them
+app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 // Express 5 leaves req.body undefined when a request has no JSON body;
 // give every route an empty object so they can validate instead of crashing.
 app.use((req, _res, next) => {
@@ -36,7 +39,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/reels', reelRoutes);
 app.use('/api/stories', storyRoutes);
+app.use('/api/premium', premiumRoutes);
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 

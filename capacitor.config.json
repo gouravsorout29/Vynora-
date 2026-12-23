@@ -1,0 +1,9 @@
+{
+	"appId": "com.vynora.app",
+	"appName": "Vynora",
+	"webDir": "client/dist",
+	"backgroundColor": "#ffffff",
+	"android": {
+		"allowMixedContent": true
+	}
+}
