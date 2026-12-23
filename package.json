@@ -1,0 +1,19 @@
+{
+  "name": "vynora-phone",
+  "version": "1.1.0",
+  "description": "Vynora - runs the whole app (server + prebuilt web app) on one port",
+  "type": "module",
+  "scripts": {
+    "server": "node --disable-warning=ExperimentalWarning server/index.js",
+    "reseed": "node --disable-warning=ExperimentalWarning server/seed.js --reset"
+  },
+  "dependencies": {
+    "@seald-io/nedb": "^4.1.2",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0"
+  },
+  "engines": { "node": ">=22.13" }
+}
